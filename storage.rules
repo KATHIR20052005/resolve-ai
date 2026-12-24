@@ -1,0 +1,65 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny all
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'elangkathirs0@gmail.com';
+    }
+
+    function isAllowedType() {
+      return request.resource.contentType != null
+        && (
+          request.resource.contentType.matches('image/(png|jpeg|webp)')
+          || request.resource.contentType == 'application/pdf'
+          || request.resource.contentType == 'text/plain'
+        );
+    }
+
+    function isValidSize() {
+      return request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024;
+    }
+
+    function isSafeFileName(fileName) {
+      return fileName.size() >= 1
+        && fileName.size() <= 200
+        && fileName.matches('^[a-zA-Z0-9._-]+$')
+        && fileName.lower().matches('.*\\.(png|jpg|jpeg|webp|pdf|txt)$');
+    }
+
+    // Note: Firebase Storage cross-service firestore.get() only supports the (default) database,
+    // not named databases (ai-studio-506baf01-1ed8-4376-af53-d2171bff5541).
+    // Ticket-level RBAC is enforced on Firestore attachment metadata records; Storage enforces
+    // authentication, org/ticket path format, strict file validation, immutability, and uploader ownership.
+    match /organizations/{orgId}/tickets/{ticketId}/attachments/{fileName} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && orgId.matches('^[a-zA-Z0-9_-]{1,64}$')
+        && ticketId.matches('^[a-zA-Z0-9_-]{1,64}$')
+        && isAllowedType()
+        && isValidSize()
+        && isSafeFileName(fileName)
+        && request.resource.metadata != null
+        && request.resource.metadata.uploadedBy == request.auth.uid
+        && request.resource.metadata.orgId == orgId
+        && request.resource.metadata.ticketId == ticketId;
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && (
+          (resource.metadata != null && resource.metadata.uploadedBy == request.auth.uid)
+          || isBootstrappedAdmin()
+        );
+    }
+  }
+}

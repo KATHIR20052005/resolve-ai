@@ -1,0 +1,633 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Bootstrapped primary runtime administrator (strictly requires verified email)
+    function isBootstrappedAdmin() {
+      return isVerified()
+        && request.auth.token.get('email', '') is string
+        && request.auth.token.get('email', '').lower() == 'elangkathirs0@gmail.com';
+    }
+
+    function memberPath(orgId, uid) {
+      return /databases/$(database)/documents/organizations/$(orgId)/members/$(uid);
+    }
+
+    function isActiveMemberDoc(orgId) {
+      return isSignedIn()
+        && exists(memberPath(orgId, request.auth.uid))
+        && get(memberPath(orgId, request.auth.uid)).data.active == true;
+    }
+
+    function isOrgMember(orgId) {
+      return isBootstrappedAdmin() || isActiveMemberDoc(orgId);
+    }
+
+    function getMemberRole(orgId) {
+      return get(memberPath(orgId, request.auth.uid)).data.role;
+    }
+
+    function isOrgAdmin(orgId) {
+      return isBootstrappedAdmin() || (isActiveMemberDoc(orgId) && getMemberRole(orgId) == 'admin');
+    }
+
+    function isOrgStaff(orgId) {
+      return isBootstrappedAdmin() || (isActiveMemberDoc(orgId) && (getMemberRole(orgId) == 'engineer' || getMemberRole(orgId) == 'admin'));
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return data.get(field, null) == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalInt(data, field, minVal, maxVal) {
+      return data.get(field, null) == null || (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return data.get(field, null) == null || ((data[field] is int || data[field] is float) && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalStringList(data, field, maxItems) {
+      return data.get(field, null) == null || (
+        data[field] is list &&
+        data[field].size() <= maxItems &&
+        (data[field].size() == 0 || data[field][0] is string)
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(d) {
+      return d.uid is string && d.uid.size() >= 1 && d.uid.size() <= 128 &&
+        d.email is string && d.email.size() <= 254 &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120 &&
+        d.role in ['employee', 'engineer', 'admin'] &&
+        isValidId(d.orgId) &&
+        isOptionalString(d, 'department', 100) &&
+        isOptionalString(d, 'jobTitle', 120) &&
+        isOptionalString(d, 'photoURL', 1000) &&
+        d.active is bool &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidOrg(d) {
+      return isValidId(d.orgId) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 160 &&
+        isOptionalString(d, 'domain', 160) &&
+        d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        d.ticketCounter is int && d.ticketCounter >= 0 && d.ticketCounter <= 10000000 &&
+        d.slaPauseOnWaiting is bool &&
+        isOptionalInt(d, 'maxAttachmentMb', 1, 50) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidMember(d) {
+      return d.uid is string && d.uid.size() >= 1 && d.uid.size() <= 128 &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120 &&
+        isOptionalString(d, 'email', 254) &&
+        d.role in ['employee', 'engineer', 'admin'] &&
+        isOptionalString(d, 'department', 100) &&
+        isOptionalString(d, 'jobTitle', 120) &&
+        isOptionalString(d, 'teamId', 128) &&
+        (d.get('availability', null) == null || d.availability in ['Available', 'Busy', 'Away', 'Offline']) &&
+        isOptionalStringList(d, 'expertise', 15) &&
+        d.active is bool &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidTeam(d) {
+      return isValidId(d.teamId) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 120 &&
+        isOptionalString(d, 'description', 500) &&
+        isOptionalStringList(d, 'categories', 20) &&
+        isOptionalString(d, 'leadUid', 128) &&
+        d.active is bool &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidSlaPolicy(d) {
+      return d.priority in ['Low', 'Medium', 'High', 'Critical'] &&
+        d.targetHours is int && d.targetHours >= 1 && d.targetHours <= 720 &&
+        d.warningThresholdPct is int && d.warningThresholdPct >= 10 && d.warningThresholdPct <= 99 &&
+        d.pauseOnWaiting is bool &&
+        isOptionalString(d, 'updatedBy', 128) &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidTicketCreate(d, orgId, ticketId) {
+      return d.ticketId == ticketId
+        && d.organizationId == orgId
+        && d.employeeId == request.auth.uid
+        && d.subject is string && d.subject.size() >= 3 && d.subject.size() <= 200
+        && d.description is string && d.description.size() >= 5 && d.description.size() <= 5000
+        && d.category is string && d.category.size() >= 1 && d.category.size() <= 80
+        && d.priority in ['Low', 'Medium', 'High', 'Critical']
+        && d.status in ['Open', 'Assigned']
+        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 120
+        && isOptionalString(d, 'department', 100)
+        && (d.get('impact', null) == null || d.impact in ['Low', 'Medium', 'High', 'Organization-wide'])
+        && (d.get('urgency', null) == null || d.urgency in ['Low', 'Medium', 'High', 'Critical'])
+        && isOptionalString(d, 'deviceType', 80)
+        && isOptionalString(d, 'operatingSystem', 80)
+        && isOptionalString(d, 'contactPreference', 60)
+        && isOptionalString(d, 'assignedEngineerId', 128)
+        && isOptionalString(d, 'assignedEngineerName', 120)
+        && isOptionalString(d, 'assignedTeamId', 128)
+        && isOptionalString(d, 'assignedTeamName', 120)
+        && isOptionalString(d, 'aiSummary', 1200)
+        && isOptionalString(d, 'aiSuggestedCategory', 80)
+        && isOptionalString(d, 'aiSuggestedPriority', 40)
+        && isOptionalString(d, 'aiRecommendedTeam', 120)
+        && isOptionalStringList(d, 'aiPossibleCauses', 10)
+        && isOptionalStringList(d, 'aiRecommendations', 15)
+        && isOptionalNumber(d, 'slaTargetHours', 1, 720)
+        && isOptionalNumber(d, 'slaDeadlineMs', 0, 9999999999999)
+        && isOptionalNumber(d, 'slaPausedMs', 0, 9999999999999)
+        && isOptionalString(d, 'resolutionDetails', 3000)
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidTicketUpdate(d, prev, orgId, ticketId) {
+      return d.ticketId == prev.ticketId
+        && d.ticketId == ticketId
+        && d.organizationId == prev.organizationId
+        && d.organizationId == orgId
+        && d.employeeId == prev.employeeId
+        && d.createdAt == prev.createdAt
+        && d.updatedAt == request.time
+        && d.subject is string && d.subject.size() >= 3 && d.subject.size() <= 200
+        && d.description is string && d.description.size() >= 5 && d.description.size() <= 5000
+        && d.category is string && d.category.size() >= 1 && d.category.size() <= 80
+        && d.priority in ['Low', 'Medium', 'High', 'Critical']
+        && d.status in ['Open', 'Assigned', 'In Progress', 'Waiting for Employee', 'Escalated', 'Resolved', 'Closed', 'Reopened']
+        && d.employeeName is string && d.employeeName.size() >= 1 && d.employeeName.size() <= 120
+        && isOptionalString(d, 'department', 100)
+        && (d.get('impact', null) == null || d.impact in ['Low', 'Medium', 'High', 'Organization-wide'])
+        && (d.get('urgency', null) == null || d.urgency in ['Low', 'Medium', 'High', 'Critical'])
+        && isOptionalString(d, 'deviceType', 80)
+        && isOptionalString(d, 'operatingSystem', 80)
+        && isOptionalString(d, 'contactPreference', 60)
+        && isOptionalString(d, 'assignedEngineerId', 128)
+        && isOptionalString(d, 'assignedEngineerName', 120)
+        && isOptionalString(d, 'assignedTeamId', 128)
+        && isOptionalString(d, 'assignedTeamName', 120)
+        && isOptionalString(d, 'aiSummary', 1200)
+        && isOptionalString(d, 'aiSuggestedCategory', 80)
+        && isOptionalString(d, 'aiSuggestedPriority', 40)
+        && isOptionalString(d, 'aiRecommendedTeam', 120)
+        && isOptionalStringList(d, 'aiPossibleCauses', 10)
+        && isOptionalStringList(d, 'aiRecommendations', 15)
+        && isOptionalNumber(d, 'slaTargetHours', 1, 720)
+        && isOptionalNumber(d, 'slaDeadlineMs', 0, 9999999999999)
+        && isOptionalNumber(d, 'slaPausedMs', 0, 9999999999999)
+        && isOptionalNumber(d, 'pausedAtMs', 0, 9999999999999)
+        && isOptionalNumber(d, 'resolvedAtMs', 0, 9999999999999)
+        && isOptionalNumber(d, 'closedAtMs', 0, 9999999999999)
+        && isOptionalString(d, 'resolutionDetails', 3000)
+        && isOptionalInt(d, 'satisfactionRating', 1, 5)
+        && isOptionalString(d, 'satisfactionComment', 1000);
+    }
+
+    function isValidComment(d) {
+      return d.authorId is string && d.authorId.size() >= 1 && d.authorId.size() <= 128 &&
+        d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 120 &&
+        d.authorRole in ['employee', 'engineer', 'admin'] &&
+        d.body is string && d.body.size() >= 1 && d.body.size() <= 4000 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidInternalNote(d) {
+      return d.authorId is string && d.authorId.size() >= 1 && d.authorId.size() <= 128 &&
+        d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 120 &&
+        d.authorRole in ['engineer', 'admin'] &&
+        d.body is string && d.body.size() >= 1 && d.body.size() <= 4000 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidActivity(d) {
+      return d.actorId is string && d.actorId.size() >= 1 && d.actorId.size() <= 128 &&
+        isOptionalString(d, 'actorName', 120) &&
+        d.action is string && d.action.size() >= 1 && d.action.size() <= 120 &&
+        d.detail is string && d.detail.size() <= 1000 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidAttachment(d) {
+      return d.fileName is string && d.fileName.size() >= 1 && d.fileName.size() <= 200 &&
+        d.contentType is string && d.contentType.size() <= 100 &&
+        d.sizeBytes is int && d.sizeBytes >= 1 && d.sizeBytes <= 10485760 &&
+        d.storagePath is string && d.storagePath.size() >= 1 && d.storagePath.size() <= 500 &&
+        d.uploadedBy is string && d.uploadedBy.size() >= 1 && d.uploadedBy.size() <= 128 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidArticle(d) {
+      return isValidId(d.articleId) &&
+        isValidId(d.organizationId) &&
+        d.title is string && d.title.size() >= 3 && d.title.size() <= 200 &&
+        d.category is string && d.category.size() >= 1 && d.category.size() <= 80 &&
+        isOptionalString(d, 'summary', 600) &&
+        d.content is string && d.content.size() >= 10 && d.content.size() <= 15000 &&
+        isOptionalStringList(d, 'keywords', 20) &&
+        d.status in ['draft', 'published', 'archived'] &&
+        d.authorId is string && d.authorId.size() >= 1 && d.authorId.size() <= 128 &&
+        isOptionalString(d, 'authorName', 120) &&
+        isOptionalString(d, 'approvedBy', 128) &&
+        isOptionalString(d, 'sourceTicketId', 64) &&
+        isOptionalInt(d, 'helpfulCount', 0, 10000000) &&
+        isOptionalInt(d, 'notHelpfulCount', 0, 10000000) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidNotification(d) {
+      return isValidId(d.organizationId) &&
+        d.recipientUid is string && d.recipientUid.size() >= 1 && d.recipientUid.size() <= 128 &&
+        d.type is string && d.type.size() >= 1 && d.type.size() <= 60 &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 160 &&
+        d.message is string && d.message.size() >= 1 && d.message.size() <= 500 &&
+        isOptionalString(d, 'ticketId', 64) &&
+        d.read is bool &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(d) {
+      return isValidId(d.organizationId) &&
+        d.actorUid is string && d.actorUid.size() >= 1 && d.actorUid.size() <= 128 &&
+        isOptionalString(d, 'actorName', 120) &&
+        isOptionalString(d, 'actorRole', 40) &&
+        d.action is string && d.action.size() >= 1 && d.action.size() <= 120 &&
+        isOptionalString(d, 'targetType', 60) &&
+        isOptionalString(d, 'targetId', 128) &&
+        isOptionalString(d, 'details', 1000) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidInvitation(d) {
+      return isValidId(d.organizationId) &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 254 &&
+        d.role in ['employee', 'engineer', 'admin'] &&
+        isOptionalString(d, 'department', 100) &&
+        isOptionalString(d, 'teamId', 128) &&
+        d.status in ['pending', 'accepted', 'revoked'] &&
+        d.invitedBy is string && d.invitedBy.size() >= 1 && d.invitedBy.size() <= 128 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidConversation(d) {
+      return isValidId(d.conversationId) &&
+        d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 160 &&
+        isOptionalString(d, 'category', 80) &&
+        d.createdAt is timestamp &&
+        d.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(d) {
+      return d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128 &&
+        d.role in ['user', 'assistant'] &&
+        d.text is string && d.text.size() >= 1 && d.text.size() <= 8000 &&
+        isOptionalStringList(d, 'suggestedQuestions', 6) &&
+        isOptionalString(d, 'relatedArticleTitle', 200) &&
+        isOptionalString(d, 'relatedArticleId', 128) &&
+        d.createdAt is timestamp;
+    }
+
+    // --- Startup connectivity check doc ---
+    match /test/connection {
+      allow read: if false;
+    }
+
+    // --- Private User Profiles (PII Isolated) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isBootstrappedAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId
+        && (incoming().role == 'employee' || isBootstrappedAdmin())
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(userId)
+        && (
+          isBootstrappedAdmin() ||
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'jobTitle', 'photoURL', 'updatedAt']))
+        )
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      // User-scoped AI Assistant Conversations (path wildcard strictly isolates per user)
+      match /conversations/{conversationId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(conversationId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(conversationId) && request.auth.uid == userId
+          && isValidConversation(incoming())
+          && incoming().conversationId == conversationId
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(userId) && isValidId(conversationId) && request.auth.uid == userId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'updatedAt'])
+          && isValidConversation(incoming())
+          && incoming().conversationId == existing().conversationId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(conversationId) && request.auth.uid == userId;
+
+        match /messages/{messageId} {
+          allow get: if isSignedIn() && isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && request.auth.uid == userId;
+          allow list: if isSignedIn() && isValidId(userId) && isValidId(conversationId) && request.auth.uid == userId;
+          allow create: if isSignedIn() && isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && request.auth.uid == userId
+            && isValidChatMessage(incoming())
+            && incoming().ownerId == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow update, delete: if false;
+        }
+      }
+    }
+
+    // --- Organizations (Tenant Root) ---
+    match /organizations/{orgId} {
+      allow get: if isSignedIn() && isValidId(orgId) && (isOrgMember(orgId) || isBootstrappedAdmin());
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(orgId) && isBootstrappedAdmin()
+        && isValidOrg(incoming())
+        && incoming().orgId == orgId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(orgId)
+        && (
+          isOrgAdmin(orgId) ||
+          (isOrgMember(orgId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ticketCounter', 'updatedAt'])
+            && incoming().ticketCounter == existing().ticketCounter + 1)
+        )
+        && isValidOrg(incoming())
+        && incoming().orgId == existing().orgId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      // Members (RBAC source of truth)
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(memberId) && (isOrgMember(orgId) || request.auth.uid == memberId || isBootstrappedAdmin());
+        allow list: if isSignedIn() && isValidId(orgId) && (isOrgMember(orgId) || isBootstrappedAdmin());
+        allow create: if isSignedIn() && isValidId(orgId) && isValidId(memberId)
+          && (
+            isOrgAdmin(orgId) ||
+            (request.auth.uid == memberId && incoming().uid == request.auth.uid && incoming().role == 'employee' && incoming().active == true)
+          )
+          && isValidMember(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(orgId) && isValidId(memberId)
+          && (
+            isOrgAdmin(orgId) ||
+            (request.auth.uid == memberId && isOrgMember(orgId)
+              && incoming().role == existing().role
+              && incoming().active == existing().active
+              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'jobTitle', 'availability', 'updatedAt']))
+          )
+          && isValidMember(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(memberId) && isOrgAdmin(orgId);
+      }
+
+      // Support Teams
+      match /teams/{teamId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(teamId) && (isOrgMember(orgId) || isBootstrappedAdmin());
+        allow list: if isSignedIn() && isValidId(orgId) && (isOrgMember(orgId) || isBootstrappedAdmin());
+        allow create: if isSignedIn() && isValidId(orgId) && isValidId(teamId) && isOrgAdmin(orgId)
+          && isValidTeam(incoming())
+          && incoming().teamId == teamId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(orgId) && isValidId(teamId) && isOrgAdmin(orgId)
+          && isValidTeam(incoming())
+          && incoming().teamId == existing().teamId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(teamId) && isOrgAdmin(orgId);
+      }
+
+      // SLA Policies
+      match /slaPolicies/{policyId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(policyId) && (isOrgMember(orgId) || isBootstrappedAdmin());
+        allow list: if isSignedIn() && isValidId(orgId) && (isOrgMember(orgId) || isBootstrappedAdmin());
+        allow create, update: if isSignedIn() && isValidId(orgId) && isValidId(policyId) && isOrgAdmin(orgId)
+          && isValidSlaPolicy(incoming())
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      // IT Support Tickets
+      match /tickets/{ticketId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && (
+          isOrgStaff(orgId) ||
+          (isOrgMember(orgId) && resource.data.employeeId == request.auth.uid)
+        );
+        allow list: if isSignedIn() && isValidId(orgId) && (
+          isOrgStaff(orgId) ||
+          (isOrgMember(orgId) && resource.data.employeeId == request.auth.uid)
+        );
+        allow create: if isSignedIn() && isValidId(orgId) && isValidId(ticketId)
+          && isOrgMember(orgId)
+          && isValidTicketCreate(incoming(), orgId, ticketId);
+        allow update: if isSignedIn() && isValidId(orgId) && isValidId(ticketId)
+          && (
+            isOrgAdmin(orgId) ||
+            (isOrgStaff(orgId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'priority', 'category', 'assignedEngineerId', 'assignedEngineerName',
+              'assignedTeamId', 'assignedTeamName', 'aiSummary', 'aiSuggestedCategory',
+              'aiSuggestedPriority', 'aiRecommendedTeam', 'aiPossibleCauses', 'aiRecommendations',
+              'slaTargetHours', 'slaDeadlineMs', 'slaPausedMs', 'pausedAtMs', 'resolvedAtMs',
+              'closedAtMs', 'resolutionDetails', 'updatedAt'
+            ])) ||
+            (isOrgMember(orgId) && existing().employeeId == request.auth.uid && (
+              (existing().status == 'Resolved' && incoming().status in ['Closed', 'Reopened']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'closedAtMs', 'satisfactionRating', 'satisfactionComment', 'updatedAt'])) ||
+              (existing().status == 'Closed' && incoming().diff(existing()).affectedKeys().hasOnly(['satisfactionRating', 'satisfactionComment', 'updatedAt']))
+            ))
+          )
+          && isValidTicketUpdate(incoming(), existing(), orgId, ticketId);
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && isOrgAdmin(orgId);
+
+        // Public Comments
+        match /comments/{commentId} {
+          allow get, list: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && (
+            isOrgStaff(orgId) ||
+            (isOrgMember(orgId) && get(/databases/$(database)/documents/organizations/$(orgId)/tickets/$(ticketId)).data.employeeId == request.auth.uid)
+          );
+          allow create: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && isValidId(commentId)
+            && (
+              isOrgStaff(orgId) ||
+              (isOrgMember(orgId) && incoming().authorRole == 'employee'
+                && get(/databases/$(database)/documents/organizations/$(orgId)/tickets/$(ticketId)).data.employeeId == request.auth.uid)
+            )
+            && isValidComment(incoming())
+            && incoming().authorId == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow update, delete: if false;
+        }
+
+        // Internal Technical Notes (STRICTLY Engineer & Admin ONLY — Employees cannot read or list!)
+        match /internalNotes/{noteId} {
+          allow get, list: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && isOrgStaff(orgId);
+          allow create: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && isValidId(noteId)
+            && isOrgStaff(orgId)
+            && isValidInternalNote(incoming())
+            && incoming().authorId == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow update, delete: if false;
+        }
+
+        // Activity History (Append-only)
+        match /activity/{activityId} {
+          allow get, list: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && (
+            isOrgStaff(orgId) ||
+            (isOrgMember(orgId) && get(/databases/$(database)/documents/organizations/$(orgId)/tickets/$(ticketId)).data.employeeId == request.auth.uid)
+          );
+          allow create: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && isValidId(activityId)
+            && (
+              isOrgStaff(orgId) ||
+              (isOrgMember(orgId) && get(/databases/$(database)/documents/organizations/$(orgId)/tickets/$(ticketId)).data.employeeId == request.auth.uid)
+            )
+            && isValidActivity(incoming())
+            && incoming().actorId == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow update, delete: if false;
+        }
+
+        // Attachments Metadata
+        match /attachments/{attachmentId} {
+          allow get, list: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && (
+            isOrgStaff(orgId) ||
+            (isOrgMember(orgId) && get(/databases/$(database)/documents/organizations/$(orgId)/tickets/$(ticketId)).data.employeeId == request.auth.uid)
+          );
+          allow create: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && isValidId(attachmentId)
+            && (
+              isOrgStaff(orgId) ||
+              (isOrgMember(orgId) && get(/databases/$(database)/documents/organizations/$(orgId)/tickets/$(ticketId)).data.employeeId == request.auth.uid)
+            )
+            && isValidAttachment(incoming())
+            && incoming().uploadedBy == request.auth.uid
+            && incoming().createdAt == request.time;
+          allow delete: if isSignedIn() && isValidId(orgId) && isValidId(ticketId) && isValidId(attachmentId) && (
+            isOrgAdmin(orgId) ||
+            (isOrgMember(orgId) && resource.data.uploadedBy == request.auth.uid)
+          );
+          allow update: if false;
+        }
+      }
+
+      // Knowledge Base (Employees see only published articles)
+      match /knowledgeBase/{articleId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(articleId) && (
+          isOrgStaff(orgId) ||
+          (isOrgMember(orgId) && resource.data.status == 'published')
+        );
+        allow list: if isSignedIn() && isValidId(orgId) && (
+          isOrgStaff(orgId) ||
+          (isOrgMember(orgId) && resource.data.status == 'published')
+        );
+        allow create: if isSignedIn() && isValidId(orgId) && isValidId(articleId) && isOrgStaff(orgId)
+          && (incoming().status == 'draft' || isOrgAdmin(orgId))
+          && isValidArticle(incoming())
+          && incoming().articleId == articleId
+          && incoming().organizationId == orgId
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(orgId) && isValidId(articleId)
+          && (
+            isOrgAdmin(orgId) ||
+            (isOrgStaff(orgId) && incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'summary', 'content', 'keywords', 'updatedAt'])) ||
+            (isOrgMember(orgId) && existing().status == 'published' && incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'notHelpfulCount', 'updatedAt']))
+          )
+          && isValidArticle(incoming())
+          && incoming().articleId == existing().articleId
+          && incoming().organizationId == existing().organizationId
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(articleId) && isOrgAdmin(orgId);
+      }
+
+      // In-app Notifications (Strictly recipient-scoped reads)
+      match /notifications/{notificationId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(notificationId) && isOrgMember(orgId)
+          && resource.data.recipientUid == request.auth.uid;
+        allow list: if isSignedIn() && isValidId(orgId) && isOrgMember(orgId)
+          && resource.data.recipientUid == request.auth.uid;
+        allow create: if isSignedIn() && isValidId(orgId) && isValidId(notificationId) && isOrgMember(orgId)
+          && isValidNotification(incoming())
+          && incoming().organizationId == orgId
+          && incoming().createdAt == request.time;
+        allow update: if isSignedIn() && isValidId(orgId) && isValidId(notificationId) && isOrgMember(orgId)
+          && resource.data.recipientUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          && isValidNotification(incoming());
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(notificationId) && isOrgMember(orgId)
+          && resource.data.recipientUid == request.auth.uid;
+      }
+
+      // Audit Logs (Append-only; Admin read-only)
+      match /auditLogs/{logId} {
+        allow get, list: if isSignedIn() && isValidId(orgId) && isOrgAdmin(orgId);
+        allow create: if isSignedIn() && isValidId(orgId) && isValidId(logId) && isOrgMember(orgId)
+          && isValidAuditLog(incoming())
+          && incoming().organizationId == orgId
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // Organization Invitations (Admin-managed)
+      match /invitations/{inviteId} {
+        allow get, list: if isSignedIn() && isValidId(orgId) && isOrgAdmin(orgId);
+        allow create, update: if isSignedIn() && isValidId(orgId) && isValidId(inviteId) && isOrgAdmin(orgId)
+          && isValidInvitation(incoming())
+          && incoming().organizationId == orgId;
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(inviteId) && isOrgAdmin(orgId);
+      }
+    }
+  }
+}

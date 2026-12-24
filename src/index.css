@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-primary: #4D54D6;
+  --color-primary-hover: #4046BD;
+  --color-primary-light: #EEEDFF;
+
+  --color-sidebar: #131E36;
+  --color-sidebar-active: #293953;
+  --color-sidebar-muted: #AAB7CE;
+
+  --color-canvas: #F4F7FB;
+  --color-surface: #FFFFFF;
+  --color-ink: #17233D;
+  --color-ink-secondary: #64748B;
+  --color-line: #E1E7EF;
+
+  --color-ai: #087F83;
+  --color-ai-bg: #E4F5F2;
+
+  --color-warn: #B45309;
+  --color-warn-bg: #FFF3E1;
+
+  --color-critical: #B42318;
+  --color-critical-bg: #FEE9E7;
+}
+
+:root {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  font-family: var(--font-sans);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth focus indicators */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #4D54D6;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

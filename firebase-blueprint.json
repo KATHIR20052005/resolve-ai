@@ -1,0 +1,358 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and organization membership pointer.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["employee", "engineer", "admin"] },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "department": { "type": "string", "maxLength": 100 },
+        "jobTitle": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "orgId", "active", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Tenant organization record for strict data isolation.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "domain": { "type": "string", "maxLength": 160 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ticketCounter": { "type": "integer" },
+        "slaPauseOnWaiting": { "type": "boolean" },
+        "maxAttachmentMb": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "ownerId", "ticketCounter", "slaPauseOnWaiting", "createdAt", "updatedAt"]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "description": "Organization member record governing RBAC inside an organization.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 254 },
+        "role": { "type": "string", "enum": ["employee", "engineer", "admin"] },
+        "department": { "type": "string", "maxLength": 100 },
+        "jobTitle": { "type": "string", "maxLength": 120 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "availability": { "type": "string", "enum": ["Available", "Busy", "Away", "Offline"] },
+        "expertise": { "type": "array", "description": "Up to 10 IT category specialties" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "SupportTeam": {
+      "title": "SupportTeam",
+      "description": "IT support team mapped to categories.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "categories": { "type": "array" },
+        "leadUid": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamId", "name", "active", "createdAt", "updatedAt"]
+    },
+    "SLAPolicy": {
+      "title": "SLAPolicy",
+      "description": "Configurable SLA policy per priority tier.",
+      "type": "object",
+      "properties": {
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "targetHours": { "type": "integer" },
+        "warningThresholdPct": { "type": "integer" },
+        "pauseOnWaiting": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["priority", "targetHours", "warningThresholdPct", "pauseOnWaiting", "updatedAt"]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Enterprise IT support ticket with AI analysis and SLA tracking.",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 5000 },
+        "category": { "type": "string", "maxLength": 80 },
+        "department": { "type": "string", "maxLength": 100 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "impact": { "type": "string", "enum": ["Low", "Medium", "High", "Organization-wide"] },
+        "urgency": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "status": {
+          "type": "string",
+          "enum": ["Open", "Assigned", "In Progress", "Waiting for Employee", "Escalated", "Resolved", "Closed", "Reopened"]
+        },
+        "deviceType": { "type": "string", "maxLength": 80 },
+        "operatingSystem": { "type": "string", "maxLength": 80 },
+        "contactPreference": { "type": "string", "maxLength": 60 },
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeName": { "type": "string", "maxLength": 120 },
+        "assignedEngineerId": { "type": "string", "maxLength": 128 },
+        "assignedEngineerName": { "type": "string", "maxLength": 120 },
+        "assignedTeamId": { "type": "string", "maxLength": 128 },
+        "assignedTeamName": { "type": "string", "maxLength": 120 },
+        "aiSummary": { "type": "string", "maxLength": 1200 },
+        "aiSuggestedCategory": { "type": "string", "maxLength": 80 },
+        "aiSuggestedPriority": { "type": "string", "maxLength": 40 },
+        "aiRecommendedTeam": { "type": "string", "maxLength": 120 },
+        "aiPossibleCauses": { "type": "array" },
+        "aiRecommendations": { "type": "array" },
+        "slaTargetHours": { "type": "integer" },
+        "slaDeadlineMs": { "type": "integer" },
+        "slaPausedMs": { "type": "integer" },
+        "pausedAtMs": { "type": "integer" },
+        "resolvedAtMs": { "type": "integer" },
+        "closedAtMs": { "type": "integer" },
+        "resolutionDetails": { "type": "string", "maxLength": 3000 },
+        "satisfactionRating": { "type": "integer" },
+        "satisfactionComment": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "organizationId", "subject", "description", "category", "priority", "status", "employeeId", "employeeName", "createdAt", "updatedAt"]
+    },
+    "TicketComment": {
+      "title": "TicketComment",
+      "description": "Public message thread entry between employee and IT engineer.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["employee", "engineer", "admin"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorRole", "body", "createdAt"]
+    },
+    "InternalNote": {
+      "title": "InternalNote",
+      "description": "Engineer/Admin-only technical note hidden from employees.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["engineer", "admin"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorRole", "body", "createdAt"]
+    },
+    "TicketActivity": {
+      "title": "TicketActivity",
+      "description": "Append-only ticket activity history log.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 120 },
+        "detail": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "detail", "createdAt"]
+    },
+    "TicketAttachment": {
+      "title": "TicketAttachment",
+      "description": "Metadata for an authorized Firebase Storage attachment.",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "contentType": { "type": "string", "maxLength": 100 },
+        "sizeBytes": { "type": "integer" },
+        "storagePath": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fileName", "contentType", "sizeBytes", "storagePath", "uploadedBy", "createdAt"]
+    },
+    "KnowledgeArticle": {
+      "title": "KnowledgeArticle",
+      "description": "IT knowledge base article with draft/published approval workflow.",
+      "type": "object",
+      "properties": {
+        "articleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "content": { "type": "string", "minLength": 10, "maxLength": 15000 },
+        "keywords": { "type": "array" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "sourceTicketId": { "type": "string", "maxLength": 64 },
+        "helpfulCount": { "type": "integer" },
+        "notHelpfulCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["articleId", "organizationId", "title", "category", "content", "status", "authorId", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification delivered to a specific member.",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "ticketId": { "type": "string", "maxLength": 64 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "recipientUid", "type", "title", "message", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable organization audit record.",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "actorUid", "action", "createdAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Organization invitation issued by an admin.",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "role": { "type": "string", "enum": ["employee", "engineer", "admin"] },
+        "department": { "type": "string", "maxLength": 100 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
+        "invitedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "email", "role", "status", "invitedBy", "createdAt"]
+    },
+    "ChatConversation": {
+      "title": "ChatConversation",
+      "description": "User-private Resolve Assistant conversation.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "ownerId", "title", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single message inside a user-private Resolve Assistant conversation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "suggestedQuestions": { "type": "array" },
+        "relatedArticleTitle": { "type": "string", "maxLength": 200 },
+        "relatedArticleId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "role", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile"
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/ChatConversation" },
+      "description": "Private AI assistant conversations"
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside private AI assistant conversation"
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Tenant organization settings and atomic ticket counter"
+    },
+    "/organizations/{orgId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/OrgMember" },
+      "description": "Organization member roster and RBAC roles"
+    },
+    "/organizations/{orgId}/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/SupportTeam" },
+      "description": "IT support teams and category routing"
+    },
+    "/organizations/{orgId}/slaPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/SLAPolicy" },
+      "description": "SLA targets per priority level"
+    },
+    "/organizations/{orgId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "IT support tickets scoped to an organization"
+    },
+    "/organizations/{orgId}/tickets/{ticketId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/TicketComment" },
+      "description": "Public comments on a ticket"
+    },
+    "/organizations/{orgId}/tickets/{ticketId}/internalNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/InternalNote" },
+      "description": "Internal technical notes restricted to engineers and admins"
+    },
+    "/organizations/{orgId}/tickets/{ticketId}/activity/{activityId}": {
+      "schema": { "$ref": "#/entities/TicketActivity" },
+      "description": "Append-only ticket activity timeline"
+    },
+    "/organizations/{orgId}/tickets/{ticketId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/TicketAttachment" },
+      "description": "Ticket attachment metadata"
+    },
+    "/organizations/{orgId}/knowledgeBase/{articleId}": {
+      "schema": { "$ref": "#/entities/KnowledgeArticle" },
+      "description": "Knowledge base articles with draft/published state"
+    },
+    "/organizations/{orgId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Recipient-scoped in-app notifications"
+    },
+    "/organizations/{orgId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit trail"
+    },
+    "/organizations/{orgId}/invitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Admin-issued organization invitations"
+    }
+  }
+}

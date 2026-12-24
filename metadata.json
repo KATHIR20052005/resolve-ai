@@ -1,0 +1,6 @@
+{
+  "name": "Resolve AI – Intelligent IT Help Desk",
+  "description": "Enterprise AI-powered IT Help Desk and IT Service Management platform with real-time ticket lifecycle, SLA monitoring, knowledge base, and Gemini-powered Resolve Assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

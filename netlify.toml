@@ -1,0 +1,50 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+  included_files = ["server/shared/**"]
+
+# Process API routes BEFORE SPA fallback
+[[redirects]]
+  from = "/api/ai/classify"
+  to = "/.netlify/functions/ai-classify"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/ai/chat"
+  to = "/.netlify/functions/ai-chat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/ai/draft-reply"
+  to = "/.netlify/functions/ai-draft-reply"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/ai/summarize"
+  to = "/.netlify/functions/ai-summarize"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/ai/kb-draft"
+  to = "/.netlify/functions/ai-kb-draft"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/ai/status"
+  to = "/.netlify/functions/ai-status"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
