@@ -222,16 +222,51 @@ test('authErrors helpers sanitize codes, validate forms, and enforce safe roles'
   assert.match(friendlyAuthError({ code: 'auth/network-request-failed' }), /network error/i);
   assert.match(friendlyAuthError({ code: 'auth/expired-action-code' }), /expired/i);
   assert.match(friendlyAuthError({ code: 'auth/user-token-expired' }), /session has expired/i);
+  assert.match(friendlyAuthError({ code: 'auth/unauthorized-domain' }), /authorized domains/i);
+  assert.match(friendlyAuthError({ code: 'auth/unauthorized-continue-uri' }), /redirect url/i);
+  assert.match(friendlyAuthError({ code: 'auth/operation-not-allowed' }), /email\/password/i);
+  assert.match(friendlyAuthError({ code: 'auth/configuration-not-found' }), /not fully configured/i);
+  assert.match(friendlyAuthError({ code: 'auth/missing-password' }), /enter your password/i);
+  assert.match(friendlyAuthError({ code: 'auth/web-storage-unsupported' }), /storage/i);
   assert.match(friendlyAuthError({ code: 'permission-denied' }), /membership/i);
 
   assert.equal(friendlyAuthError({ code: 'auth/unknown', message: 'UID:12345 secret@x.com' }).includes('12345'), false);
 
+  const emptyLogin = validateAuthForm({ mode: 'login', email: '', password: '' });
+  assert.equal(emptyLogin.valid, false);
+  assert.match(emptyLogin.fieldErrors.email, /required/i);
+  assert.match(emptyLogin.fieldErrors.password, /required/i);
+
+  const invalidLogin = validateAuthForm({ mode: 'login', email: 'bad', password: '123' });
+  assert.equal(invalidLogin.valid, false);
+  assert.match(invalidLogin.fieldErrors.email, /valid/i);
+  assert.match(invalidLogin.fieldErrors.password, /6 characters/i);
+
   assert.equal(validateAuthForm({ mode: 'login', email: 'bad', password: 'password1' }).valid, false);
   assert.equal(validateAuthForm({ mode: 'login', email: 'a@b.com', password: '123' }).valid, false);
   assert.equal(validateAuthForm({ mode: 'login', email: 'a@b.com', password: 'password1' }).valid, true);
+
+  const emptyRegister = validateAuthForm({ mode: 'register', name: '', email: '', password: '', confirmPassword: '' });
+  assert.equal(emptyRegister.valid, false);
+  assert.match(emptyRegister.fieldErrors.name, /required/i);
+  assert.match(emptyRegister.fieldErrors.email, /required/i);
+  assert.match(emptyRegister.fieldErrors.password, /required/i);
+  assert.match(emptyRegister.fieldErrors.confirmPassword, /confirm/i);
+
+  const shortRegister = validateAuthForm({ mode: 'register', name: 'A', email: 'a@b.com', password: '123', confirmPassword: '456' });
+  assert.equal(shortRegister.valid, false);
+  assert.match(shortRegister.fieldErrors.name, /2 characters/i);
+  assert.match(shortRegister.fieldErrors.password, /6 characters/i);
+  assert.match(shortRegister.fieldErrors.confirmPassword, /do not match/i);
+
   assert.equal(validateAuthForm({ mode: 'register', name: 'A', email: 'a@b.com', password: 'password1', confirmPassword: 'password1' }).valid, false);
   assert.equal(validateAuthForm({ mode: 'register', name: 'Alex Morgan', email: 'a@b.com', password: 'password1', confirmPassword: 'password2' }).valid, false);
   assert.equal(validateAuthForm({ mode: 'register', name: 'Alex Morgan', email: 'a@b.com', password: 'password1', confirmPassword: 'password1' }).valid, true);
+
+  const emptyReset = validateAuthForm({ mode: 'reset', email: '   ' });
+  assert.equal(emptyReset.valid, false);
+  assert.match(emptyReset.fieldErrors.email, /required/i);
+  assert.equal(validateAuthForm({ mode: 'reset', email: 'bad' }).valid, false);
   assert.equal(validateAuthForm({ mode: 'reset', email: 'a@b.com' }).valid, true);
 
   assert.equal(getHomeRouteForRole('employee'), '/dashboard');

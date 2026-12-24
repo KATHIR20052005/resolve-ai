@@ -1,16 +1,39 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ShieldCheck, Clock, Cpu, AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { ResolveLogo } from '../components/ResolveLogo.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
-import { friendlyAuthError, validateAuthForm, getHomeRouteForRole } from '../utils/authErrors.js';
+import { friendlyAuthError, validateAuthForm } from '../utils/authErrors.js';
 
 const RESET_SUCCESS_MESSAGE =
   'If an account exists for this email, password reset instructions have been sent.';
 
+const EMPTY_FIELD_ERRORS = {
+  name: '',
+  email: '',
+  password: '',
+  confirmPassword: '',
+};
+
+const MODE_COPY = {
+  login: {
+    heading: 'Sign in to ResolveIQ',
+    subtitle: 'Access your IT support workspace and tickets.',
+    submitLabel: 'Sign in',
+  },
+  register: {
+    heading: 'Create employee account',
+    subtitle: 'Public registration grants the Employee role.',
+    submitLabel: 'Create account',
+  },
+  reset: {
+    heading: 'Reset password',
+    subtitle: 'Enter your work email to receive a reset link.',
+    submitLabel: 'Send reset link',
+  },
+};
+
 export function LoginPage() {
-  const { signInWithGoogle, loginWithEmail, registerWithEmail, resetPassword, authError, setAuthError, user } = useAuth();
-  const navigate = useNavigate();
+  const { signInWithGoogle, loginWithEmail, registerWithEmail, resetPassword, authError, setAuthError } = useAuth();
 
   const [mode, setMode] = useState('login'); // 'login' | 'register' | 'reset'
   const [name, setName] = useState('');
@@ -24,6 +47,7 @@ export function LoginPage() {
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState('');
   const [notice, setNotice] = useState('');
+  const [fieldErrors, setFieldErrors] = useState(EMPTY_FIELD_ERRORS);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -40,12 +64,20 @@ export function LoginPage() {
     }
   }, [authError, error]);
 
+  const clearFieldError = (field) => {
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: '' } : prev));
+  };
+
   const switchMode = (nextMode) => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     setMode(nextMode);
     setError('');
     setErrorCode('');
     setNotice('');
     setAuthError('');
+    setFieldErrors(EMPTY_FIELD_ERRORS);
     setConfirmPassword('');
     setShowPassword(false);
     setShowConfirmPassword(false);
@@ -56,10 +88,11 @@ export function LoginPage() {
     setErrorCode('');
     setNotice('');
     setAuthError('');
+    setFieldErrors(EMPTY_FIELD_ERRORS);
     setSubmitting(true);
     try {
       await signInWithGoogle({ rememberMe });
-      navigate(getHomeRouteForRole(user?.role));
+      // AppRoutes automatically redirects once onAuthStateChanged initializes user profile & role.
     } catch (err) {
       setErrorCode(err?.code || '');
       setError(friendlyAuthError(err));
@@ -77,19 +110,19 @@ export function LoginPage() {
 
     const validation = validateAuthForm({ mode, name, email, password, confirmPassword });
     if (!validation.valid) {
-      setError(validation.error);
+      setFieldErrors(validation.fieldErrors || EMPTY_FIELD_ERRORS);
       return;
     }
 
+    setFieldErrors(EMPTY_FIELD_ERRORS);
     setSubmitting(true);
     try {
       if (mode === 'login') {
         await loginWithEmail(email, password, { rememberMe });
-        navigate(getHomeRouteForRole(user?.role));
+        // AppRoutes automatically redirects once onAuthStateChanged initializes user profile & role.
       } else if (mode === 'register') {
         await registerWithEmail({ name, email, password });
         setNotice('Account created. We sent a verification email to your inbox.');
-        navigate(getHomeRouteForRole('employee'));
       } else {
         await resetPassword(email);
         setNotice(RESET_SUCCESS_MESSAGE);
@@ -105,6 +138,14 @@ export function LoginPage() {
       setSubmitting(false);
     }
   };
+
+  const activeCopy = MODE_COPY[mode] || MODE_COPY.login;
+  const baseInputClass =
+    'w-full h-10 px-3 rounded-lg border bg-[#F4F7FB] dark:bg-[#0B1220] text-sm text-[#17233D] dark:text-white';
+  const passwordInputClass =
+    'w-full h-10 pl-3 pr-10 rounded-lg border bg-[#F4F7FB] dark:bg-[#0B1220] text-sm text-[#17233D] dark:text-white';
+  const borderClass = (hasErr) =>
+    hasErr ? 'border-[#F04438] dark:border-[#F87171]' : 'border-[#E1E7EF] dark:border-[#293953]';
 
   return (
     <div className="min-h-screen flex bg-[#F4F7FB] dark:bg-[#0B1220]">
@@ -182,15 +223,11 @@ export function LoginPage() {
           </div>
 
           <div className="bg-white dark:bg-[#131E36] border border-[#E1E7EF] dark:border-[#293953] rounded-xl p-7">
-            <h2 className="text-[22px] font-bold text-[#17233D] dark:text-white">
-              {mode === 'login' ? 'Sign in to ResolveIQ' : mode === 'register' ? 'Create employee account' : 'Reset password'}
+            <h2 key={`heading-${mode}`} className="text-[22px] font-bold text-[#17233D] dark:text-white">
+              <span>{activeCopy.heading}</span>
             </h2>
-            <p className="text-sm text-[#64748B] dark:text-[#AAB7CE] mt-1">
-              {mode === 'login'
-                ? 'Access your IT support workspace and tickets.'
-                : mode === 'register'
-                ? 'Public registration grants the Employee role.'
-                : 'Enter your work email to receive a reset link.'}
+            <p key={`subtitle-${mode}`} className="text-sm text-[#64748B] dark:text-[#AAB7CE] mt-1">
+              <span>{activeCopy.subtitle}</span>
             </p>
 
             {/* Primary Google Sign-In */}
@@ -206,7 +243,7 @@ export function LoginPage() {
                 <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z" />
                 <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
               </svg>
-              Continue with Google
+              <span>Continue with Google</span>
             </button>
 
             <div className="my-5 flex items-center gap-3 text-xs text-[#64748B] dark:text-[#AAB7CE]">
@@ -215,188 +252,239 @@ export function LoginPage() {
               <div className="h-px flex-1 bg-[#E1E7EF] dark:bg-[#293953]" />
             </div>
 
-            {error && (
-              <div className="mb-4 rounded-lg bg-[#FEE9E7] dark:bg-[#3D1816] border border-[#F8C8C4] dark:border-[#7F1D1D] px-3 py-2.5 text-xs text-[#B42318] dark:text-[#FCA5A5] space-y-2">
+            {error ? (
+              <div
+                key={`auth-error-${errorCode || 'generic'}`}
+                role="alert"
+                className="mb-4 rounded-lg bg-[#FEE9E7] dark:bg-[#3D1816] border border-[#F8C8C4] dark:border-[#7F1D1D] px-3 py-2.5 text-xs text-[#B42318] dark:text-[#FCA5A5] space-y-2"
+              >
                 <div className="flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{error}</span>
                 </div>
                 {(errorCode === 'auth/email-already-in-use' || errorCode === 'auth/account-exists-with-different-credential') && (
-                  <div className="flex flex-wrap items-center gap-3 pl-6">
+                  <div key="auth-error-actions" className="flex flex-wrap items-center gap-3 pl-6">
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
                       className="font-semibold underline hover:opacity-80"
                     >
-                      Switch to Sign in
+                      <span>Switch to Sign in</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => switchMode('reset')}
                       className="font-semibold underline hover:opacity-80"
                     >
-                      Reset password
+                      <span>Reset password</span>
                     </button>
                   </div>
                 )}
               </div>
-            )}
+            ) : null}
 
-            {notice && (
-              <div className="mb-4 rounded-lg bg-[#E4F5F2] dark:bg-[#0B2D2E] border border-[#BDE5DE] dark:border-[#145355] px-3 py-2.5 text-xs text-[#087F83] dark:text-[#5EEAD4] flex items-start gap-2">
+            {notice ? (
+              <div
+                key="auth-notice"
+                role="status"
+                className="mb-4 rounded-lg bg-[#E4F5F2] dark:bg-[#0B2D2E] border border-[#BDE5DE] dark:border-[#145355] px-3 py-2.5 text-xs text-[#087F83] dark:text-[#5EEAD4] flex items-start gap-2"
+              >
                 <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{notice}</span>
               </div>
-            )}
+            ) : null}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {mode === 'register' && (
-                <div>
-                  <label htmlFor="auth-name" className="block text-xs font-medium text-[#17233D] dark:text-[#E2E8F0] mb-1.5">
-                    Full name
+            {/* Keyed shell ensures mode switches replace the form cleanly even when browser autofill or translation extensions mutate nodes near password inputs. */}
+            <div key={`form-shell-${mode}`}>
+              <form key={`form-${mode}`} onSubmit={handleSubmit} noValidate className="space-y-4">
+                {mode === 'register' && (
+                  <div key="field-name">
+                    <label htmlFor="auth-name" className="block text-xs font-medium text-[#17233D] dark:text-[#E2E8F0] mb-1.5">
+                      Full name
+                    </label>
+                    <input
+                      id="auth-name"
+                      name="name"
+                      type="text"
+                      value={name}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        clearFieldError('name');
+                      }}
+                      placeholder="Alex Morgan"
+                      autoComplete="name"
+                      aria-invalid={Boolean(fieldErrors.name)}
+                      aria-describedby={fieldErrors.name ? 'auth-name-error' : undefined}
+                      className={`${baseInputClass} ${borderClass(fieldErrors.name)}`}
+                    />
+                    {fieldErrors.name ? (
+                      <p id="auth-name-error" role="alert" className="mt-1 text-xs text-[#B42318] dark:text-[#FCA5A5]">
+                        <span>{fieldErrors.name}</span>
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+
+                <div key="field-email">
+                  <label htmlFor="auth-email" className="block text-xs font-medium text-[#17233D] dark:text-[#E2E8F0] mb-1.5">
+                    Work email
                   </label>
                   <input
-                    id="auth-name"
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Alex Morgan"
-                    className="w-full h-10 px-3 rounded-lg border border-[#E1E7EF] dark:border-[#293953] bg-[#F4F7FB] dark:bg-[#0B1220] text-sm text-[#17233D] dark:text-white"
-                    required
+                    id="auth-email"
+                    name="email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      clearFieldError('email');
+                    }}
+                    placeholder="name@company.com"
+                    autoComplete="email"
+                    aria-invalid={Boolean(fieldErrors.email)}
+                    aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
+                    className={`${baseInputClass} ${borderClass(fieldErrors.email)}`}
                   />
+                  {fieldErrors.email ? (
+                    <p id="auth-email-error" role="alert" className="mt-1 text-xs text-[#B42318] dark:text-[#FCA5A5]">
+                      <span>{fieldErrors.email}</span>
+                    </p>
+                  ) : null}
                 </div>
-              )}
 
-              <div>
-                <label htmlFor="auth-email" className="block text-xs font-medium text-[#17233D] dark:text-[#E2E8F0] mb-1.5">
-                  Work email
-                </label>
-                <input
-                  id="auth-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@company.com"
-                  className="w-full h-10 px-3 rounded-lg border border-[#E1E7EF] dark:border-[#293953] bg-[#F4F7FB] dark:bg-[#0B1220] text-sm text-[#17233D] dark:text-white"
-                  required
-                />
-              </div>
-
-              {mode !== 'reset' && (
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label htmlFor="auth-password" className="block text-xs font-medium text-[#17233D] dark:text-[#E2E8F0]">
-                      Password
-                    </label>
-                    {mode === 'login' && (
+                {mode !== 'reset' && (
+                  <div key="field-password">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label htmlFor="auth-password" className="block text-xs font-medium text-[#17233D] dark:text-[#E2E8F0]">
+                        Password
+                      </label>
+                      {mode === 'login' && (
+                        <button
+                          type="button"
+                          onClick={() => switchMode('reset')}
+                          className="text-xs font-medium text-[#4D54D6] hover:underline"
+                        >
+                          <span>Forgot password?</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        id="auth-password"
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          clearFieldError('password');
+                        }}
+                        placeholder="••••••••"
+                        autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                        aria-invalid={Boolean(fieldErrors.password)}
+                        aria-describedby={fieldErrors.password ? 'auth-password-error' : undefined}
+                        className={`${passwordInputClass} ${borderClass(fieldErrors.password)}`}
+                      />
                       <button
                         type="button"
-                        onClick={() => switchMode('reset')}
-                        className="text-xs font-medium text-[#4D54D6] hover:underline"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#17233D] dark:text-[#AAB7CE] dark:hover:text-white"
                       >
-                        Forgot password?
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
-                    )}
+                    </div>
+                    {fieldErrors.password ? (
+                      <p id="auth-password-error" role="alert" className="mt-1 text-xs text-[#B42318] dark:text-[#FCA5A5]">
+                        <span>{fieldErrors.password}</span>
+                      </p>
+                    ) : null}
                   </div>
-                  <div className="relative">
-                    <input
-                      id="auth-password"
-                      type={showPassword ? 'text' : 'password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                      className="w-full h-10 pl-3 pr-10 rounded-lg border border-[#E1E7EF] dark:border-[#293953] bg-[#F4F7FB] dark:bg-[#0B1220] text-sm text-[#17233D] dark:text-white"
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#17233D] dark:text-[#AAB7CE] dark:hover:text-white"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-              )}
+                )}
 
-              {mode === 'register' && (
-                <div>
-                  <label htmlFor="auth-confirm-password" className="block text-xs font-medium text-[#17233D] dark:text-[#E2E8F0] mb-1.5">
-                    Confirm password
+                {mode === 'register' && (
+                  <div key="field-confirm-password">
+                    <label htmlFor="auth-confirm-password" className="block text-xs font-medium text-[#17233D] dark:text-[#E2E8F0] mb-1.5">
+                      Confirm password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="auth-confirm-password"
+                        name="confirmPassword"
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        value={confirmPassword}
+                        onChange={(e) => {
+                          setConfirmPassword(e.target.value);
+                          clearFieldError('confirmPassword');
+                        }}
+                        placeholder="••••••••"
+                        autoComplete="new-password"
+                        aria-invalid={Boolean(fieldErrors.confirmPassword)}
+                        aria-describedby={fieldErrors.confirmPassword ? 'auth-confirm-password-error' : undefined}
+                        className={`${passwordInputClass} ${borderClass(fieldErrors.confirmPassword)}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#17233D] dark:text-[#AAB7CE] dark:hover:text-white"
+                      >
+                        {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    {fieldErrors.confirmPassword ? (
+                      <p id="auth-confirm-password-error" role="alert" className="mt-1 text-xs text-[#B42318] dark:text-[#FCA5A5]">
+                        <span>{fieldErrors.confirmPassword}</span>
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+
+                {mode === 'login' && (
+                  <label key="field-remember" className="flex items-center gap-2 text-xs text-[#64748B] dark:text-[#AAB7CE] select-none cursor-pointer">
+                    <input
+                      id="auth-remember"
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="w-4 h-4 rounded border-[#E1E7EF] dark:border-[#293953] accent-[#4D54D6]"
+                    />
+                    <span>Keep me signed in on this device</span>
                   </label>
-                  <div className="relative">
-                    <input
-                      id="auth-confirm-password"
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="••••••••"
-                      autoComplete="new-password"
-                      className="w-full h-10 pl-3 pr-10 rounded-lg border border-[#E1E7EF] dark:border-[#293953] bg-[#F4F7FB] dark:bg-[#0B1220] text-sm text-[#17233D] dark:text-white"
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword((prev) => !prev)}
-                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#17233D] dark:text-[#AAB7CE] dark:hover:text-white"
-                    >
-                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-              )}
+                )}
 
-              {mode === 'login' && (
-                <label className="flex items-center gap-2 text-xs text-[#64748B] dark:text-[#AAB7CE] select-none cursor-pointer">
-                  <input
-                    id="auth-remember"
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="w-4 h-4 rounded border-[#E1E7EF] dark:border-[#293953] accent-[#4D54D6]"
-                  />
-                  <span>Keep me signed in on this device</span>
-                </label>
-              )}
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full h-10 rounded-lg bg-[#4D54D6] hover:bg-[#4046BD] text-white text-sm font-medium transition-colors disabled:opacity-60"
-              >
-                {submitting
-                  ? 'Please wait...'
-                  : mode === 'login'
-                  ? 'Sign in'
-                  : mode === 'register'
-                  ? 'Create account'
-                  : 'Send reset link'}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full h-10 rounded-lg bg-[#4D54D6] hover:bg-[#4046BD] text-white text-sm font-medium transition-colors disabled:opacity-60"
+                >
+                  <span key={`submit-label-${mode}-${submitting ? 'busy' : 'idle'}`}>
+                    {submitting ? 'Please wait...' : activeCopy.submitLabel}
+                  </span>
+                </button>
+              </form>
+            </div>
 
             <div className="mt-5 text-center text-xs text-[#64748B] dark:text-[#AAB7CE]">
               {mode === 'login' ? (
-                <>
-                  Need an account?{' '}
+                <div key="footer-login">
+                  <span>Need an account? </span>
                   <button
                     type="button"
                     onClick={() => switchMode('register')}
                     className="font-semibold text-[#4D54D6] hover:underline"
                   >
-                    Register as employee
+                    <span>Register as employee</span>
                   </button>
-                </>
+                </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => switchMode('login')}
-                  className="font-semibold text-[#4D54D6] hover:underline"
-                >
-                  Back to sign in
-                </button>
+                <div key="footer-other">
+                  <button
+                    type="button"
+                    onClick={() => switchMode('login')}
+                    className="font-semibold text-[#4D54D6] hover:underline"
+                  >
+                    <span>Back to sign in</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>

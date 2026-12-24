@@ -203,7 +203,12 @@ export function AuthProvider({ children }) {
   }, [applyPersistence]);
 
   const resetPassword = useCallback(async (email) => {
-    await sendPasswordResetEmail(auth, email.trim());
+    const trimmed = String(email || '').trim();
+    if (!trimmed) {
+      throw { code: 'auth/missing-email' };
+    }
+    setAuthError('');
+    await sendPasswordResetEmail(auth, trimmed);
   }, []);
 
   const resendVerification = useCallback(async () => {
